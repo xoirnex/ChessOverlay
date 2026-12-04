@@ -43,9 +43,34 @@ final class BoardFinder {
             int x=Math.round(winner.x/factor),y=Math.round(winner.y/factor),s=Math.round(winner.s/factor);
             s=Math.min(s,Math.min(original.getWidth()-x,original.getHeight()-y));
             if(s<160)return null;
-            Rect r=new Rect(x,y,x+s,y+s);
+            Rect r=refine(original,x,y,s,Math.max(3,(int)Math.ceil(2/factor)));
             return new Result(r,blackBelow(original,r));
         } finally {if(small!=original)small.recycle();}
+    }
+    private static double distance(int a,int b){
+        int r=((a>>16)&255)-((b>>16)&255),g=((a>>8)&255)-((b>>8)&255),bl=(a&255)-(b&255);
+        return Math.sqrt(r*r+g*g+bl*bl);
+    }
+    private static double edges(Bitmap b,int x,int y,int size){
+        double cell=size/8.,d=Math.max(1.2,cell*.027),sum=0;
+        for(int i=1;i<8;i++)for(int j=2;j<=5;j++){
+            double bx=x+i*cell,by=y+(j+.18)*cell;
+            sum+=distance(pixel(b,bx-d,by),pixel(b,bx+d,by));
+            double xx=x+(j+.79)*cell,yy=y+i*cell;
+            sum+=distance(pixel(b,xx,yy-d),pixel(b,xx,yy+d));
+        }
+        return sum/56.;
+    }
+    private static Rect refine(Bitmap b,int x,int y,int size,int margin){
+        int bx=x,by=y,bs=size;double best=edges(b,x,y,size);
+        int step=Math.max(1,margin/6);
+        for(int s=Math.max(160,size-margin);s<=Math.min(Math.min(b.getWidth(),b.getHeight()),size+margin);s+=step)
+            for(int xx=Math.max(0,x-margin);xx<=Math.min(b.getWidth()-s,x+margin);xx+=step)
+                for(int yy=Math.max(0,y-margin);yy<=Math.min(b.getHeight()-s,y+margin);yy+=step){
+                    double v=edges(b,xx,yy,s)-.015*(Math.abs(x-xx)+Math.abs(y-yy)+Math.abs(size-s));
+                    if(v>best){best=v;bx=xx;by=yy;bs=s;}
+                }
+        return new Rect(bx,by,bx+bs,by+bs);
     }
     static boolean blackBelow(Bitmap b,Rect r){
         double[] side=new double[2];int[] num=new int[2];double s=r.width()/8.;
