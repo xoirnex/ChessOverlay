@@ -39,6 +39,54 @@ final class Recognizer {
         templates.computeIfAbsent('.',k->new ArrayList<>()).add(new double[N*N*3]);
         for(char p:PIECES.toCharArray())if(!templates.containsKey(p))templates.put(p,fallback.get(p));
     }
+    void loadBuiltins(android.content.Context context, Bitmap frame) throws java.io.IOException {
+        // Composite the reference sprites over this board's two actual square colours.
+        Bitmap tile=Bitmap.createBitmap(128,128,Bitmap.Config.ARGB_8888);
+        android.graphics.Canvas canvas=new android.graphics.Canvas(tile);
+        Recognizer sampler=new Recognizer(new Rect(0,0,1024,1024),false);
+        android.graphics.Paint paint=new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG);
+        double cell=rect.width()/8.;
+        templates.computeIfAbsent('.',k->new ArrayList<>()).add(new double[N*N*3]);
+        for(char piece:PIECES.substring(1).toCharArray()){
+            String name=(Character.isUpperCase(piece)?"w":"b")+Character.toUpperCase(piece);
+            try(java.io.InputStream input=context.getAssets().open("pieces/"+name+".png")){
+                Bitmap sprite=android.graphics.BitmapFactory.decodeStream(input);
+                for(int parity=0;parity<2;parity++){
+                    int[] samples=new int[32];int n=0;
+                    for(int i=0;i<64;i++)if(((i%8+i/8)&1)==parity)
+                        samples[n++]=pix(frame,rect.left+(i%8+.12)*cell,rect.top+(i/8+.12)*cell);
+                    Arrays.sort(samples);
+                    for(int inset:new int[]{0,5}){
+                        canvas.drawColor(samples[16]);
+                        canvas.drawBitmap(sprite,null,new Rect(inset,inset,128-inset,128-inset),paint);
+                        templates.computeIfAbsent(piece,k->new ArrayList<>()).add(sampler.feature(tile,0));
+                    }
+                }
+                sprite.recycle();
+            }
+        }
+        tile.recycle();
+    }
+    static boolean visiblePath(double[][] costs,char[] board,String move){
+        int from=Position.index(move,0),to=Position.index(move,2);
+        char p=Character.toLowerCase(board[from]);
+        if(!consistent(costs[from],board[from]) || !consistent(costs[to],board[to]))return false;
+        int dx=to%8-from%8,dy=to/8-from/8;
+        if(p=='n')return Math.abs(dx*dy)==2;
+        if(dx!=0 && dy!=0 && Math.abs(dx)!=Math.abs(dy))return false;
+        int step=Integer.signum(dx)+8*Integer.signum(dy);
+        if(step==0)return false;
+        for(int i=from+step;i!=to;i+=step)
+            if(board[i]!='.' || !consistent(costs[i],'.'))return false;
+        return true;
+    }
+    private static boolean consistent(double[] costs,char expected){
+        int id=PIECES.indexOf(expected);
+        if(id<0 || costs[id]>.038)return false;
+        double other=Double.POSITIVE_INFINITY;
+        for(int i=0;i<costs.length;i++)if(i!=id)other=Math.min(other,costs[i]);
+        return other-costs[id]>.0008;
+    }
     String exportTemplates(){
         try{
             java.io.ByteArrayOutputStream bytes=new java.io.ByteArrayOutputStream();

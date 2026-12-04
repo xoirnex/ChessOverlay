@@ -22,6 +22,18 @@ final class BoardFinder {
         // Penalize texture and incorrect grid alignment.
         return Math.sqrt(dist)-1.9*Math.sqrt(noise);
     }
+    // Corner colours alone also match a board shifted by most of a square.
+    // Require transitions on horizontal AND vertical internal grid lines.
+    private static double gridSignal(Bitmap b,int x,int y,int size){
+        double cell=size/8.,offset=Math.max(1.5,cell*.08),horizontal=0,vertical=0;
+        for(int i=1;i<8;i++){
+            int j=(i*3)%8;
+            double gx=x+i*cell,gy=y+i*cell,insideX=x+(j+.16)*cell,insideY=y+(j+.16)*cell;
+            horizontal+=distance(pixel(b,insideX,gy-offset),pixel(b,insideX,gy+offset));
+            vertical+=distance(pixel(b,gx-offset,insideY),pixel(b,gx+offset,insideY));
+        }
+        return Math.min(horizontal,vertical)/7.;
+    }
     private static final class C {int x,y,s;double v;C(int x,int y,int s,double v){this.x=x;this.y=y;this.s=s;this.v=v;}}
     static Result find(Bitmap original){
         float factor=Math.min(1f,192f/original.getWidth());
@@ -30,13 +42,13 @@ final class BoardFinder {
         try{
             int lo=Math.max(56,(int)(w*.55)),hi=Math.min(w,h);
             for(int s=hi;s>=lo;s-=4)for(int x=0;x<=w-s;x+=3)for(int y=0;y<=h-s;y+=3){
-                double v=score(small,x,y,s,false);
+                double v=score(small,x,y,s,false);if(v<=10)continue;v+=gridSignal(small,x,y,s)*1.8;
                 if(v>10&&(best.size()<28||v>best.peek().v)){best.offer(new C(x,y,s,v));if(best.size()>28)best.poll();}
             }
             if(best.isEmpty())return null;
             C winner=null;
             for(C c:best)for(int s=Math.max(lo,c.s-4);s<=Math.min(hi,c.s+4);s++)for(int x=Math.max(0,c.x-4);x<=Math.min(w-s,c.x+4);x++)for(int y=Math.max(0,c.y-4);y<=Math.min(h-s,c.y+4);y++){
-                double v=score(small,x,y,s,true);
+                double v=score(small,x,y,s,true)+1.8*gridSignal(small,x,y,s);
                 if(winner==null||v>winner.v)winner=new C(x,y,s,v);
             }
             if(winner==null||winner.v<14)return null;
@@ -52,7 +64,7 @@ final class BoardFinder {
         return Math.sqrt(r*r+g*g+bl*bl);
     }
     private static double edges(Bitmap b,int x,int y,int size){
-        double cell=size/8.,d=Math.max(1.2,cell*.027),sum=0;
+        double cell=size/8.,d=.75,sum=0;
         for(int i=1;i<8;i++)for(int j=2;j<=5;j++){
             double bx=x+i*cell,by=y+(j+.18)*cell;
             sum+=distance(pixel(b,bx-d,by),pixel(b,bx+d,by));

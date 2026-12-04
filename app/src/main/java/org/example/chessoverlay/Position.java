@@ -18,6 +18,24 @@ final class Position {
         // A single board image does not establish historical castling or en passant rights.
         return s.append(black?" b - - 0 1":" w - - 0 1").toString();
     }
+    static boolean matchesFen(String fen,char[] observed){
+        String[] f=fen.split(" ",-1);
+        if(f.length!=6||!f[1].matches("[wb]")||!f[0].equals(fen(observed,false).split(" ")[0]))return false;
+        boolean black=f[1].equals("b");
+        if(!validTurn(observed,black)||!(f[2].equals("-")||f[2].matches("(?=.)K?Q?k?q?")))return false;
+        for(char right:f[2].toCharArray()){
+            if(right=='-')continue;
+            boolean white=Character.isUpperCase(right),shortSide=Character.toLowerCase(right)=='k';
+            int rank=white?56:0;
+            if(observed[rank+4]!=(white?'K':'k')||observed[rank+(shortSide?7:0)]!=(white?'R':'r'))return false;
+        }
+        if(!f[3].equals("-")){
+            if(!f[3].matches(black?"[a-h]3":"[a-h]6"))return false;
+            int ep=index(f[3],0),dir=black?-8:8;
+            if(observed[ep]!='.'||observed[ep+dir]!=(black?'P':'p')||observed[ep-dir]!='.')return false;
+        }
+        return f[4].matches("[0-9]{1,3}")&&f[5].matches("[1-9][0-9]{0,4}");
+    }
     static boolean plausible(char[] b){
         int w=0,k=0,wp=0,bp=0,wk=0,bk=0,wi=-1,bi=-1;
         for(int i=0;i<64;i++){char p=b[i];if(p=='.')continue;

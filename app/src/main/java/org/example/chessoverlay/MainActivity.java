@@ -1,6 +1,7 @@
 package org.example.chessoverlay;
 import android.app.*;
 import android.content.*;
+import android.graphics.Color;
 import android.media.projection.MediaProjectionManager;
 import android.net.Uri;
 import android.os.Bundle;
@@ -8,26 +9,54 @@ import android.provider.Settings;
 import android.widget.*;
 
 public class MainActivity extends Activity {
+    private LinearLayout body;
+    private SharedPreferences prefs;
+    private int dp(int value){return Math.round(value*getResources().getDisplayMetrics().density);}
+    private TextView label(String value,int sp){
+        TextView t=new TextView(this);t.setText(value);t.setTextSize(sp);t.setPadding(0,dp(8),0,dp(4));body.addView(t);return t;
+    }
+    private Button button(String text,Runnable action){
+        Button b=new Button(this);b.setText(text);b.setAllCaps(false);body.addView(b);b.setOnClickListener(v->action.run());return b;
+    }
+    private void slider(String name,String key,int min,int max,int def,String unit){
+        int value=prefs.getInt(key,def);
+        TextView t=label(name+" · "+value+unit,15);
+        SeekBar bar=new SeekBar(this);bar.setMin(min);bar.setMax(max);bar.setProgress(value);body.addView(bar);
+        bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
+            public void onProgressChanged(SeekBar s,int v,boolean user){if(user){prefs.edit().putInt(key,v).apply();t.setText(name+" · "+v+unit);}}
+            public void onStartTrackingTouch(SeekBar s){} public void onStopTrackingTouch(SeekBar s){}
+        });
+    }
+    private void color(String name,String key,int def){
+        Button b=button(name,()->{EditText e=new EditText(this);e.setSingleLine();e.setText(String.format("#%06X",prefs.getInt(key,def)&0xffffff));
+            AlertDialog dialog=new AlertDialog.Builder(this).setTitle(name+" · #RRGGBB").setView(e)
+                .setNegativeButton("Отмена",null).setPositiveButton("Сохранить",null).create();dialog.show();
+            dialog.getButton(-1).setOnClickListener(v->{String hex=e.getText().toString().trim();
+                if(!hex.matches("#[0-9a-fA-F]{6}")){e.setError("Например #00E676");return;}
+                int c=Color.parseColor(hex);prefs.edit().putInt(key,c).apply();dialog.dismiss();recreate();});
+        });b.setTextColor(prefs.getInt(key,def));
+    }
     @Override public void onCreate(Bundle b){
-        super.onCreate(b);
-        LinearLayout l=new LinearLayout(this);l.setOrientation(1);l.setPadding(32,40,32,32);
-        TextView t=new TextView(this);t.setText("Chess Overlay Lab 0.3\n\nТолько для тренировок против компьютерных ботов.\n\n1. Разрешите отображение поверх окон.\n2. Запустите захват всего экрана.\n3. При первом запуске откройте начальную позицию и нажмите «Найти доску». Затем можно повторно искать доску в середине тренировки с той же темой фигур.\n\nДоска и цвет нижней стороны определяются автоматически. При ошибке нажмите «Белые ↓» / «Чёрные ↓». Если очередь хода не определена, выберите её кнопкой «Чей ход?». Стрелки показываются только для нижней стороны. При восстановлении по изображению рокировка и взятие на проходе не предполагаются.");t.setTextSize(17);l.addView(t);
-        Button p=new Button(this);p.setText("Разрешить отображение поверх окон");l.addView(p);
-        p.setOnClickListener(v->startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,Uri.parse("package:"+getPackageName()))));
-        Button start=new Button(this);start.setText("Запустить захват экрана");l.addView(start);
-        start.setOnClickListener(v->{
+        super.onCreate(b);prefs=getSharedPreferences("settings",MODE_PRIVATE);
+        ScrollView scroll=new ScrollView(this);body=new LinearLayout(this);body.setOrientation(1);
+        body.setPadding(dp(20),dp(32),dp(20),dp(40));scroll.addView(body);setContentView(scroll);
+        label("ChessOverlay",30);label("Тренировки против ботов",17);
+        button("Разрешить оверлей",()->startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,Uri.parse("package:"+getPackageName()))));
+        button("Запустить анализ",()->{
             if(!Settings.canDrawOverlays(this)){Toast.makeText(this,"Сначала разрешите оверлей",0).show();return;}
-            if(!new java.io.File(getApplicationInfo().nativeLibraryDir,"libstockfish.so").canExecute()){Toast.makeText(this,"Stockfish не установлен в APK",1).show();return;}
             startActivityForResult(getSystemService(MediaProjectionManager.class).createScreenCaptureIntent(),101);
         });
-        Button stop=new Button(this);stop.setText("Остановить");l.addView(stop);stop.setOnClickListener(v->stopService(new Intent(this,OverlayService.class)));
-        setContentView(l);
+        button("Остановить анализ",()->stopService(new Intent(this,OverlayService.class)));
+        label("Выберите весь экран и откройте доску. «Найти доску» запускает поиск и повторную синхронизацию. Нижний цвет можно переключить. Кнопка очереди хода при удержании открывает FEN.",15);
+        label("Расчёт",22);slider("Варианты","count",1,3,3,"");slider("Время","time",50,600,200," мс");slider("Предельная глубина","depth",4,24,15,"");
+        label("Стрелки",22);slider("Прозрачность (100% — непрозрачная)","alpha",10,80,65,"%");slider("Толщина линии","width",3,12,9,"% клетки");
+        color("Лучший ход","best",0xff00e676);color("Потеря до 0,35 пешки","near",0xff00b0ff);color("Потеря до 1,20 пешки","ok",0xffffd600);
+        label("Диагностика",22);label(prefs.getString("error","Ошибок запуска не записано."),14);
     }
     @Override protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);
         if(request==101&&result==RESULT_OK&&data!=null){
-            Intent s=new Intent(this,OverlayService.class).putExtra("result",result).putExtra("data",data);
-            startForegroundService(s);moveTaskToBack(true);
+            startForegroundService(new Intent(this,OverlayService.class).putExtra("result",result).putExtra("data",data));moveTaskToBack(true);
         }
     }
 }
