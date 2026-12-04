@@ -1,4 +1,7 @@
 name: Build Android APK
+concurrency:
+  group: chessoverylay-${{ github.ref }}
+  cancel-in-progress: true
 on:
   workflow_dispatch:
   push:
@@ -199,7 +202,7 @@ jobs:
           AAAAAAAAAAAAAACkgbMwAABhcHAvc3JjL21haW4vam5pTGlicy9hcm02NC12OGEvUkVBRE1FLnR4dFBLBQYAAAAADAAMAAAEAACM
           MQAAAAA=
           PROJECT
-          unzip -o project.zip
+          unzip -n project.zip
           rm project.zip
       - uses: actions/setup-java@v4
         with:
@@ -258,10 +261,10 @@ jobs:
       - name: Collect APK and upstream source
         run: |
           mkdir -p output
-          cp app/build/outputs/apk/debug/app-debug.apk output/ChessOverlay.apk
+          cp app/build/outputs/apk/debug/app-debug.apk output/ChessOverlay-0.2.apk
           cp Stockfish-18-source.tar.gz output/
       - uses: actions/upload-artifact@v4
         with:
-          name: ChessOverlay-Android-ARM64
+          name: ChessOverlay-0.2-Android-ARM64
           path: output/
           if-no-files-found: error
