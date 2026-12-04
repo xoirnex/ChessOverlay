@@ -65,7 +65,31 @@ final class Recognizer {
     boolean looksLikeOpening(Bitmap b){
         char[] expected=Position.start();int missing=0,extra=0;
         for(int i=0;i<64;i++){double e=energy(feature(b,i));if(expected[i]=='.'&&e>.065)extra++;if(expected[i]!='.'&&e<.045)missing++;}
-        return missing<=2&&extra<=2;
+        return missing==0&&extra==0;
+    }
+    Boolean inferTurn(Bitmap b,char[] pieces){
+        double cell=rect.width()/8.;double[][] colors=new double[64][3];
+        for(int i=0;i<64;i++){
+            int v=visual(i);double x=rect.left+v%8*cell,y=rect.top+v/8*cell;
+            for(double dy:new double[]{.10,.88})for(double dx:new double[]{.10,.88}){
+                int p=pix(b,x+dx*cell,y+dy*cell);
+                for(int ch=0;ch<3;ch++)colors[i][ch]+=((p>>(16-8*ch))&255)/4.;
+            }
+        }
+        double[][] base=new double[2][3];
+        for(int parity=0;parity<2;parity++)for(int ch=0;ch<3;ch++){
+            double[] values=new double[32];int n=0;
+            for(int i=0;i<64;i++)if(((i%8+i/8)&1)==parity)values[n++]=colors[i][ch];
+            Arrays.sort(values);base[parity][ch]=(values[15]+values[16])/2.;
+        }
+        double[] d=new double[64];Integer[] order=new Integer[64];
+        for(int i=0;i<64;i++){order[i]=i;int p=(i%8+i/8)&1;for(int ch=0;ch<3;ch++)d[i]+=Math.pow(colors[i][ch]-base[p][ch],2);d[i]=Math.sqrt(d[i]);}
+        Arrays.sort(order,(i,j)->Double.compare(d[j],d[i]));
+        int a=order[0],z=order[1];
+        if(d[z]<24||d[order[2]]>d[z]*.82)return null;
+        if((pieces[a]=='.')==(pieces[z]=='.'))return null;
+        char moved=pieces[a]=='.'?pieces[z]:pieces[a];
+        return Character.isUpperCase(moved);
     }
     static char[] decode(double[][] c){
         char[] b=new char[64];
