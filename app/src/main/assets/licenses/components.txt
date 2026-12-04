@@ -1,0 +1,6 @@
+Stockfish 18 (sf_18), Stockfish developers, GPLv3.
+https://github.com/official-stockfish/Stockfish/releases/tag/sf_18
+https://github.com/official-stockfish/Stockfish/tree/sf_18
+NNUE network files are named in src/evaluate.h and retrieved by scripts/net.sh.
+Piece images: Colin M. L. Burnett, GPLv2 or later; PNG renders of the Cburnett set distributed by lichess.
+https://github.com/lichess-org/lila/tree/master/public/piece/cburnett
