@@ -72,6 +72,61 @@ final class BoardFinder {
                 }
         return new Rect(bx,by,bx+bs,by+bs);
     }
+    // File and rank coordinates are a stronger orientation signal than
+    // the distribution of pieces, which is arbitrary after the opening.
+    static Boolean coordinateOrientation(Bitmap b,Rect r){
+        double cell=r.width()/8.,white=0,black=0;int votes=0;
+        for(int file=0;file<8;file++){
+            double x=r.left+file*cell,y=r.top+7*cell;
+            for(int corner=0;corner<2;corner++){
+                double left=x+cell*(corner==0?.72:.025);
+                double right=x+cell*(corner==0?.99:.29);
+                double top=y+cell*.71,bottom=y+cell*.995;
+                float[] mask=labelMask(b,left,top,right,bottom);
+                if(mask==null)continue;
+                double a=glyphScore(mask,(char)('a'+file)),h=glyphScore(mask,(char)('h'-file));
+                if(Math.max(a,h)<.45||Math.abs(a-h)<.12)continue;
+                white+=a;black+=h;votes++;
+            }
+        }
+        if(votes>=3&&Math.abs(white-black)>=.40)return black>white;
+        return null;
+    }
+    private static float[] labelMask(Bitmap b,double x0,double y0,double x1,double y1){
+        int w=Math.max(2,(int)(x1-x0)),h=Math.max(2,(int)(y1-y0));
+        int bg=pixel(b,x0,y0);double[] vals=new double[w*h];
+        int l=w,t=h,r=-1,bot=-1,count=0;
+        for(int y=0;y<h;y++)for(int x=0;x<w;x++){
+            double v=distance(pixel(b,x0+x,y0+y),bg);vals[y*w+x]=v;
+            if(v>36){l=Math.min(l,x);r=Math.max(r,x);t=Math.min(t,y);bot=Math.max(bot,y);count++;}
+        }
+        if(count<4||count>w*h*.65||r-l<2||bot-t<3||r-l>w*.95||bot-t>h*.95)return null;
+        float[] out=new float[144];
+        for(int y=0;y<12;y++)for(int x=0;x<12;x++){
+            int xx=l+Math.min(r-l,(int)((x+.5)*(r-l+1)/12)),yy=t+Math.min(bot-t,(int)((y+.5)*(bot-t+1)/12));
+            out[y*12+x]=(float)Math.min(1,vals[yy*w+xx]/90.);
+        }
+        return out;
+    }
+    private static final Map<Character,List<float[]>> GLYPHS=new HashMap<>();
+    private static synchronized double glyphScore(float[] image,char ch){
+        List<float[]> variants=GLYPHS.get(ch);
+        if(variants==null){
+            variants=new ArrayList<>();
+            for(String font:new String[]{"sans-serif","sans-serif-medium","sans-serif-condensed"}){
+                Bitmap b=Bitmap.createBitmap(52,52,Bitmap.Config.ARGB_8888);
+                Canvas c=new Canvas(b);c.drawColor(Color.BLACK);
+                Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);p.setColor(Color.WHITE);p.setTypeface(Typeface.create(font,Typeface.NORMAL));p.setTextSize(34);
+                c.drawText(String.valueOf(ch),8,38,p);
+                float[] mask=labelMask(b,0,0,52,52);b.recycle();
+                if(mask!=null)variants.add(mask);
+            }
+            GLYPHS.put(ch,variants);
+        }
+        double best=0;
+        for(float[] g:variants){double dot=0,aa=0,bb=0;for(int i=0;i<144;i++){dot+=image[i]*g[i];aa+=image[i]*image[i];bb+=g[i]*g[i];}if(aa>0&&bb>0)best=Math.max(best,dot/Math.sqrt(aa*bb));}
+        return best;
+    }
     static boolean blackBelow(Bitmap b,Rect r){
         double[] side=new double[2];int[] num=new int[2];double s=r.width()/8.;
         for(int row:new int[]{0,1,6,7})for(int col=0;col<8;col++){
