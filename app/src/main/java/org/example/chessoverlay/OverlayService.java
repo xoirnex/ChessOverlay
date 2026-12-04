@@ -140,6 +140,15 @@ public class OverlayService extends Service {
                     android.content.SharedPreferences prefs=getSharedPreferences("board",MODE_PRIVATE);
                     Boolean inferred=BoardFinder.coordinateOrientation(b,found.rect);
                     boolean opening=new Recognizer(found.rect,found.black).looksLikeOpening(b);
+                    if(opening&&forcedOrientation==null){
+                        Recognizer w=new Recognizer(found.rect,false),bl=new Recognizer(found.rect,true);
+                        String saved=prefs.getString("templates","");
+                        if(w.importTemplates(saved)&&bl.importTemplates(saved)){
+                            double a=Recognizer.cost(w.costs(b,Collections.emptyList()),Position.start());
+                            double z=Recognizer.cost(bl.costs(b,Collections.emptyList()),Position.start());
+                            if(Math.abs(a-z)>.025)inferred=z<a;
+                        }
+                    }
                     black=forcedOrientation!=null?forcedOrientation:inferred!=null?inferred:opening?found.black:prefs.getBoolean("black",found.black);
                     boardRect=found.rect;recognizer=new Recognizer(found.rect,black);
                     boolean loaded=recognizer.importTemplates(prefs.getString("templates",""));
