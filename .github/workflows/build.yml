@@ -18,7 +18,9 @@ jobs:
         with:
           gradle-version: '8.9'
       - name: Install Android SDK
-        run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+        run: |
+          manager="$(find "$ANDROID_HOME/cmdline-tools" -type f -path '*/bin/sdkmanager' -print -quit)"
+          "$manager" 'platforms;android-35' 'build-tools;35.0.0'
       - name: Fetch verified engine and corresponding source
         run: python3 scripts/fetch-engine.py
       - name: Build and verify APK
