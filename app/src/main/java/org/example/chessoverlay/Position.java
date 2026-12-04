@@ -18,6 +18,23 @@ final class Position {
         // A single board image does not establish historical castling or en passant rights.
         return s.append(black?" b - - 0 1":" w - - 0 1").toString();
     }
+    static char[] parsePlacement(String fen){
+        String[] parts=fen.split(" ",-1);
+        if(parts.length!=6)return null;
+        String[] rows=parts[0].split("/",-1);
+        if(rows.length!=8)return null;
+        char[] result=new char[64];java.util.Arrays.fill(result,'.');
+        for(int rank=0;rank<8;rank++){
+            int file=0;
+            for(char ch:rows[rank].toCharArray()){
+                if(ch>='1'&&ch<='8')file+=ch-'0';
+                else if(file<8 && "PNBRQKpnbrqk".indexOf(ch)>=0)result[rank*8+file++]=ch;
+                else return null;
+            }
+            if(file!=8)return null;
+        }
+        return matchesFen(fen,result)?result:null;
+    }
     static boolean matchesFen(String fen,char[] observed){
         String[] f=fen.split(" ",-1);
         if(f.length!=6||!f[1].matches("[wb]")||!f[0].equals(fen(observed,false).split(" ")[0]))return false;

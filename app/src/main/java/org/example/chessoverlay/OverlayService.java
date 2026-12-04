@@ -23,7 +23,7 @@ public class OverlayService extends Service {
     private Handler capture,analysis;
     private Bitmap latest;
     private volatile double[][] lastCosts;
-    private volatile boolean visualMatch;
+    private volatile boolean visualMatch,editingFen;
     private volatile long lastTransition;
     private final Runnable inspectLatest=()->{if(this.running && latest!=null)processFrame(latest);};
     private MediaProjection projection; private VirtualDisplay display; private ImageReader reader;
@@ -105,26 +105,48 @@ public class OverlayService extends Service {
     private void editFen(){
         int gen=generation;
         capture.post(()->{
-            if(boardRect==null||board==null)return;
-            int rev=revision;char[] observed=board.clone();
-            String suggested=Position.fen(observed,sideToMove());
-            ui.post(()->{
-                EditText input=new EditText(this);input.setSingleLine();input.setText(suggested);
-                AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Уточнить позицию по FEN")
-                    .setMessage("Проверьте очередь хода, права рокировки и поле взятия на проходе.")
-                    .setView(input).setNegativeButton("Отмена",null).setPositiveButton("Применить",null).create();
-                dialog.getWindow().setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY);dialog.show();
-                dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
-                    String fen=input.getText().toString().trim();
-                    if(!Position.matchesFen(fen,observed)){input.setError("Проверьте расстановку и поля FEN");return;}
-                    dialog.dismiss();capture.post(()->{
-                        if(!running||gen!=generation||rev!=revision)return;
-                        boolean turn=fen.split(" ")[1].equals("b");
-                        setRoot(observed,turn,true);rootFen=fen;
-                        try{refresh(gen);}catch(IOException e){fail(e);}
-                    });
-                });
-            });
+            if(boardRect==null||latest==null||editingFen)return;
+            editingFen=true;visualMatch=false;revision++;
+            clearArrows(gen,revision);
+            // Give the compositor time to deliver a clean frame after hiding the arrows.
+            capture.postDelayed(()->{
+                if(!running||gen!=generation||latest==null){editingFen=false;return;}
+                Bitmap reference=latest.copy(Bitmap.Config.ARGB_8888,false);
+                char[] observed=Recognizer.decode(recognizer.costs(reference,Collections.emptyList()));
+                String suggested=Position.fen(observed,board!=null&&sideToMove());
+                ui.post(()->showFenEditor(gen,reference,suggested));
+            },150);
+        });
+    }
+    private void showFenEditor(int gen,Bitmap reference,String suggested){
+        if(!running||gen!=generation){editingFen=false;reference.recycle();return;}
+        EditText input=new EditText(this);input.setSingleLine();input.setText(suggested);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Уточнить позицию по FEN")
+            .setMessage("Введите FEN позиции на экране, включая ход, права рокировки и взятие на проходе.")
+            .setView(input).setNegativeButton("Отмена",null).setPositiveButton("Применить",null).create();
+        dialog.getWindow().setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY);
+        final String[] confirmed={null};
+        dialog.setOnDismissListener(d->capture.postDelayed(()->{
+            try{
+                if(!running||generation!=gen)return;
+                if(confirmed[0]!=null){
+                    String fen=confirmed[0];char[] pieces=Position.parsePlacement(fen);
+                    recognizer=new Recognizer(boardRect,black);
+                    recognizer.loadBuiltins(this,reference);recognizer.learnConfirmed(reference,pieces);
+                    getSharedPreferences("board",MODE_PRIVATE).edit().putString("templates",recognizer.exportTemplates()).apply();
+                    setRoot(pieces,fen.split(" ")[1].equals("b"),true);rootFen=fen;seenGeneration=gen;
+                    if(rules==null)rules=new Engine(new File(getApplicationInfo().nativeLibraryDir,"libstockfish.so"));
+                    refresh(gen);
+                }
+            }catch(IOException e){fail(e);}
+            finally{reference.recycle();editingFen=false;}
+            if(latest!=null)processFrame(latest);
+        },200));
+        dialog.show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            String fen=input.getText().toString().trim();
+            if(Position.parsePlacement(fen)==null){input.setError("Проверьте расстановку и поля FEN");return;}
+            confirmed[0]=fen;dialog.dismiss();
         });
     }
     private void select(Boolean orientation){
@@ -193,7 +215,7 @@ public class OverlayService extends Service {
     private void processFrame(Bitmap b){
         long now=SystemClock.uptimeMillis();
         boolean seeking=findRequested;Rect r=boardRect;int gen=generation;
-        if(!running||seeking&&now<findAfter||!seeking&&r==null)return;
+        if(editingFen||!running||seeking&&now<findAfter||!seeking&&r==null)return;
         lastFrame=now;
         try{
                 if(seeking){
@@ -237,7 +259,7 @@ public class OverlayService extends Service {
                     double[][] costs=recognizer.costs(b,Collections.emptyList());
                     lastCosts=costs;
                     char[] initial=opening?Position.start():Recognizer.decode(costs);
-                    if(!Position.plausible(initial)||(!Position.validTurn(initial,true)&&!Position.validTurn(initial,false))){boardRect=null;updateControl(gen,"Не распознано · повторить");return;}
+                    if(!Position.plausible(initial)||(!Position.validTurn(initial,true)&&!Position.validTurn(initial,false))){board=null;turnKnown=false;updateControl(gen,"Удержите «Чей ход?» → FEN");return;}
                     visualMatch=Arrays.equals(initial,Recognizer.decode(costs));
                     Boolean turn=detectTurn(b,initial);
                     setRoot(initial,turn==null?black:turn,turn!=null);
@@ -266,7 +288,7 @@ public class OverlayService extends Service {
         char[] observed=Recognizer.decode(costs);
         if(!Position.plausible(observed)||(!Position.validTurn(observed,false)&&!Position.validTurn(observed,true))){recoveryCount=0;return;}
         Boolean turn=detectTurn(b,observed);
-        if(turn==null&&Arrays.equals(observed,board)&&turnKnown)return;
+        if(Arrays.equals(observed,board)&&turnKnown)return;
         String key=new String(observed)+(turn==null?"?":turn?"b":"w");
         if(!key.equals(recoveryKey)){recoveryKey=key;recoveryCount=1;capture.postDelayed(inspectLatest,70);return;}
         if(++recoveryCount<2||gen!=generation)return;
@@ -358,6 +380,13 @@ public class OverlayService extends Service {
                     if(overlay==null){
                         overlay=new ArrowView(this,bottomBlack);WindowManager.LayoutParams p=params(Math.round(r.width()*scaleX),Math.round(r.height()*scaleY),WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE);
                         p.x=Math.round(r.left*scaleX);p.y=Math.round(r.top*scaleY);p.alpha=prefs.getInt("alpha",65)/100f;wm.addView(overlay,p);
+                        ArrowView view=overlay;
+                        view.post(()->{
+                            if(!running||view!=overlay||!view.isAttachedToWindow())return;
+                            int[] origin=new int[2];view.getLocationOnScreen(origin);
+                            int dx=Math.round(r.left*scaleX)-origin[0],dy=Math.round(r.top*scaleY)-origin[1];
+                            if(dx!=0||dy!=0){p.x+=dx;p.y+=dy;wm.updateViewLayout(view,p);}
+                        });
                     }
                     shown=verified;overlay.lines=verified;overlay.invalidate();
                 });

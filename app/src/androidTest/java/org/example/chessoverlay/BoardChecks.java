@@ -21,6 +21,7 @@ final class BoardChecks {
                 int v=flip?63-i:i,x=(v%8)*size,y=152+(v/8)*size;
                 Rect square=new Rect(x,y,x+size,y+size);
                 pen.setColor(((v/8+v%8)%2==0)?0xffeeddbb:0xff9a7755);
+                if(i==Position.index("g8",0)||i==Position.index("f6",0))pen.setColor(0xffc7cf69);
                 canvas.drawRect(square,pen);
                 if(mid[i]!='.'){
                     String file=(Character.isUpperCase(mid[i])?"w":"b")+Character.toUpperCase(mid[i])+".png";
@@ -30,6 +31,15 @@ final class BoardChecks {
                     }
                 }
             }
+            Paint coordinates=new Paint(Paint.ANTI_ALIAS_FLAG);
+            coordinates.setColor(0xff333333);coordinates.setTextSize(15);
+            for(int file=0;file<8;file++){
+                char label=(char)(flip?'h'-file:'a'+file);
+                canvas.drawText(String.valueOf(label),file*size+64,grid.bottom-3,coordinates);
+            }
+            check(Boolean.valueOf(flip).equals(BoardFinder.coordinateOrientation(screenshot,grid)),"coordinate orientation "+flip);
+            Recognizer turnReader=new Recognizer(grid,flip);
+            check(Boolean.FALSE.equals(turnReader.inferTurn(screenshot,mid)),"white to move after ...Nf6");
             BoardFinder.Result result=BoardFinder.find(screenshot);
             check(result!=null,"missing board");
             check(Math.abs(result.rect.top-grid.top)<=6&&Math.abs(result.rect.width()-grid.width())<=6,"board boundary "+result.rect);

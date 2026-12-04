@@ -39,6 +39,13 @@ final class Recognizer {
         templates.computeIfAbsent('.',k->new ArrayList<>()).add(new double[N*N*3]);
         for(char p:PIECES.toCharArray())if(!templates.containsKey(p))templates.put(p,fallback.get(p));
     }
+    void learnConfirmed(Bitmap frame,char[] labels){
+        // Keep built-ins for pieces absent from the position (including promotions).
+        for(int i=0;i<64;i++){
+            List<double[]> list=templates.get(labels[i]);
+            if(list.size()<48)list.add(feature(frame,i));
+        }
+    }
     void loadBuiltins(android.content.Context context, Bitmap frame) throws java.io.IOException {
         // Composite the reference sprites over this board's two actual square colours.
         Bitmap tile=Bitmap.createBitmap(128,128,Bitmap.Config.ARGB_8888);
