@@ -87,36 +87,56 @@ final class BoardFinder {
     // File and rank coordinates are a stronger orientation signal than
     // the distribution of pieces, which is arbitrary after the opening.
     static Boolean coordinateOrientation(Bitmap b,Rect r){
-        double cell=r.width()/8.,white=0,black=0;int votes=0;
-        for(int file=0;file<8;file++){
-            double x=r.left+file*cell,y=r.top+7*cell;
-            for(int corner=0;corner<2;corner++){
-                double left=x+cell*(corner==0?.72:.025);
-                double right=x+cell*(corner==0?.99:.29);
-                double top=y+cell*.71,bottom=y+cell*.995;
-                float[] mask=labelMask(b,left,top,right,bottom);
+        double cell=r.width()/8.,bestMargin=0;
+        // Score one consistent strip at a time; piece corners on the opposite
+        // side of the square must not outvote an actual row of coordinates.
+        for(int axis=0;axis<2;axis++)for(int corner=0;corner<2;corner++){
+            int seen=0,strong=0;double margin=0;
+            for(int i=0;i<8;i++){
+                double x=r.left+(axis==0?i:0)*cell,y=r.top+(axis==0?7:i)*cell;
+                double left=x+(axis==0&&corner==0?.76:.015)*cell;
+                double top=y+(axis==0||corner==0?.70:.005)*cell;
+                float[] mask=labelMask(b,left,top,left+(axis==0&&corner==0?.235:.275)*cell,top+.29*cell);
                 if(mask==null)continue;
-                double a=glyphScore(mask,(char)('a'+file)),h=glyphScore(mask,(char)('h'-file));
-                if(Math.max(a,h)<.45||Math.abs(a-h)<.12)continue;
-                white+=a;black+=h;votes++;
+                char a=(char)(axis==0?'a'+i:'8'-i),z=(char)(axis==0?'h'-i:'1'+i);
+                double white=glyphScore(mask,a),black=glyphScore(mask,z);
+                if(Math.max(white,black)<.56||Math.abs(white-black)<.045)continue;
+                margin+=white-black;seen++;if(Math.max(white,black)>.80)strong++;
             }
+            if(seen>=3&&strong>=2&&Math.abs(margin)>.38&&Math.abs(margin)>Math.abs(bestMargin))bestMargin=margin;
         }
-        if(votes>=3&&Math.abs(white-black)>=.40)return black>white;
-        return null;
+        return bestMargin==0?null:bestMargin<0;
     }
     private static float[] labelMask(Bitmap b,double x0,double y0,double x1,double y1){
         int w=Math.max(2,(int)(x1-x0)),h=Math.max(2,(int)(y1-y0));
-        int bg=pixel(b,x0,y0);double[] vals=new double[w*h];
-        int l=w,t=h,r=-1,bot=-1,count=0;
-        for(int y=0;y<h;y++)for(int x=0;x<w;x++){
-            double v=distance(pixel(b,x0+x,y0+y),bg);vals[y*w+x]=v;
-            if(v>36){l=Math.min(l,x);r=Math.max(r,x);t=Math.min(t,y);bot=Math.max(bot,y);count++;}
+        int[] pixels=new int[w*h];
+        for(int i=0;i<pixels.length;i++)pixels[i]=pixel(b,x0+i%w,y0+i/w);
+        int[] ordered=pixels.clone();Arrays.sort(ordered);int bg=ordered[ordered.length/2];
+        double[] strength=new double[w*h];
+        for(int i=0;i<pixels.length;i++)strength[i]=distance(pixels[i],bg);
+        boolean[] visited=new boolean[w*h];int[] queue=new int[w*h];
+        int l=0,r=0,t=0,bot=0;double best=-1;
+        for(int start=0;start<w*h;start++){
+            if(visited[start]||strength[start]<36)continue;
+            int first=0,last=1;queue[0]=start;visited[start]=true;
+            int xmin=w,xmax=-1,ymin=h,ymax=-1;
+            while(first<last){
+                int pos=queue[first++],x=pos%w,y=pos/w;
+                xmin=Math.min(xmin,x);xmax=Math.max(xmax,x);ymin=Math.min(ymin,y);ymax=Math.max(ymax,y);
+                for(int yy=Math.max(0,y-1);yy<=Math.min(h-1,y+1);yy++)for(int xx=Math.max(0,x-1);xx<=Math.min(w-1,x+1);xx++){
+                    int k=yy*w+xx;if(!visited[k]&&strength[k]>=36){visited[k]=true;queue[last++]=k;}
+                }
+            }
+            int width=xmax-xmin+1,height=ymax-ymin+1;
+            if(last<4||width<2||height<4||width>.92*w||height>.94*h||width>height*1.6)continue;
+            double score=3.0*ymax+Math.min(last,w*h*.18);
+            if(score>best){best=score;l=xmin;r=xmax;t=ymin;bot=ymax;}
         }
-        if(count<4||count>w*h*.65||r-l<2||bot-t<3||r-l>w*.95||bot-t>h*.95)return null;
+        if(best<0)return null;
         float[] out=new float[144];
         for(int y=0;y<12;y++)for(int x=0;x<12;x++){
             int xx=l+Math.min(r-l,(int)((x+.5)*(r-l+1)/12)),yy=t+Math.min(bot-t,(int)((y+.5)*(bot-t+1)/12));
-            out[y*12+x]=(float)Math.min(1,vals[yy*w+xx]/90.);
+            out[y*12+x]=(float)Math.min(1,strength[yy*w+xx]/90.);
         }
         return out;
     }
@@ -125,10 +145,10 @@ final class BoardFinder {
         List<float[]> variants=GLYPHS.get(ch);
         if(variants==null){
             variants=new ArrayList<>();
-            for(String font:new String[]{"sans-serif","sans-serif-medium","sans-serif-condensed"}){
+            for(String font:new String[]{"sans-serif","sans-serif-medium","sans-serif-condensed"})for(int size:new int[]{11,15,20,28,34}){
                 Bitmap b=Bitmap.createBitmap(52,52,Bitmap.Config.ARGB_8888);
                 Canvas c=new Canvas(b);c.drawColor(Color.BLACK);
-                Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);p.setColor(Color.WHITE);p.setTypeface(Typeface.create(font,Typeface.NORMAL));p.setTextSize(34);
+                Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);p.setColor(Color.WHITE);p.setTypeface(Typeface.create(font,Typeface.NORMAL));p.setTextSize(size);
                 c.drawText(String.valueOf(ch),8,38,p);
                 float[] mask=labelMask(b,0,0,52,52);b.recycle();
                 if(mask!=null)variants.add(mask);

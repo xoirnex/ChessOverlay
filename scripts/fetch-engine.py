@@ -1,6 +1,7 @@
 """Install the exact official ARM64 executable and bundle its corresponding source and nets."""
 from pathlib import Path
 import hashlib
+import subprocess
 import shutil
 import tarfile
 import tempfile
@@ -33,3 +34,8 @@ with tempfile.TemporaryDirectory() as work:
         (source / 'src' / name).write_bytes(data)
     with tarfile.open('Stockfish-18-source.tar.gz','w:gz') as archive:
         archive.add(source, arcname='Stockfish-18')
+    # Relink the official sources for 4 KB and 16 KB Android kernels.
+    subprocess.run(['make', '-j3', 'build', 'ARCH=armv8', 'COMP=ndk',
+                    'EXTRALDFLAGS=-static -Wl,-z,max-page-size=16384'], cwd=source/'src', check=True)
+    subprocess.run(['llvm-strip', 'stockfish'], cwd=source/'src', check=True)
+    shutil.copy2(source/'src'/'stockfish',target)
