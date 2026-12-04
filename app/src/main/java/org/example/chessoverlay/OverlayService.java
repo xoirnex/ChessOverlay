@@ -44,7 +44,7 @@ public class OverlayService extends Service {
     private List<Candidate> paths=new ArrayList<>();
     private int pathsRevision=-1;
     private volatile List<Engine.Line> shown=Collections.emptyList();
-    private long lastFrame,lastSearch,lastAccepted;
+    private long lastFrame,lastAccepted;
     private String pending=""; private int pendingCount;
     private static final String STOP="org.example.chessoverlay.STOP";
     private static final class Candidate{
@@ -280,7 +280,7 @@ public class OverlayService extends Service {
                 if(visualMatch && !previous && turnKnown){refresh(gen);return;}
                 if(!turnKnown||legal.isEmpty()){recover(b,costs,gen);return;}
                 track(b,costs,gen,now);
-            
+
         }catch(Exception e){if(running)fail(e);}
     }
     private void recover(Bitmap b,double[][] costs,int gen)throws IOException{
@@ -298,6 +298,8 @@ public class OverlayService extends Service {
         updateControl(gen,turn==null?"Уточни ход":"Найти доску");
     }
     private void track(Bitmap b,double[][] costs,int gen,long now)throws IOException{
+        char[] observed=Recognizer.decode(costs);
+        if(Arrays.equals(board,observed)){pending="";pendingCount=0;badFrames=0;return;}
         double current=Recognizer.cost(costs,board);
         Candidate best=null;double bestScore=Double.POSITIVE_INFINITY,next=Double.POSITIVE_INFINITY;
         List<Candidate> one=new ArrayList<>();
@@ -308,9 +310,9 @@ public class OverlayService extends Service {
         }
         // Try the next two legal plies when a frame appears to have skipped a reply.
         // Generate them from the exact game history, preserving castling and en passant.
-        if(current>.012 && (current-bestScore>.009 || current>.035)){
-            if(pathsRevision!=revision && now-lastSearch>=100){
-                lastSearch=now;paths=new ArrayList<>();
+        if(best!=null && !Arrays.equals(best.board,observed)){
+            if(pathsRevision!=revision){
+                paths=new ArrayList<>();
                 List<String> prefix=new ArrayList<>(moves);
                 one.sort(Comparator.comparingDouble(c->Recognizer.cost(costs,c.board)));
                 for(Candidate c:one){
@@ -328,7 +330,7 @@ public class OverlayService extends Service {
                 }
             }
         }
-        if(best!=null&&current-bestScore>.013&&next-bestScore>.0015){
+        if(best!=null&&Arrays.equals(best.board,observed)&&current-bestScore>.002&&next-bestScore>.0005){
             String key=best.key();
             if(key.equals(pending))pendingCount++;else{pending=key;pendingCount=1;}
             if((pendingCount>=2||current-bestScore>.045&&next-bestScore>.009)&&gen==generation){
@@ -337,7 +339,7 @@ public class OverlayService extends Service {
             }
         }else{pending="";pendingCount=0;}
         double decoded=Recognizer.cost(costs,Recognizer.decode(costs));
-        if(!visualMatch&&current-decoded>.004){
+        if(!visualMatch&&current-decoded>.001){
             if(++badFrames>=2){clearArrows(gen,revision);recover(b,costs,gen);}
         }else{badFrames=0;recoveryCount=0;}
         if(!visualMatch && (pendingCount==1 || badFrames==1 || recoveryCount==1)){
