@@ -20,10 +20,16 @@ with tempfile.TemporaryDirectory() as work:
         archive.extractall(root, filter='data')
     source = root / 'stockfish'
     shutil.move(source / 'stockfish-android-armv8', target)
-    for name in ['nn-c288c895ea92.nnue', 'nn-37f18f62d772.nnue']:
-        path = source / 'src' / name
-        urllib.request.urlretrieve('https://raw.githubusercontent.com/official-stockfish/networks/master/'+name, path)
-        if not hashlib.sha256(path.read_bytes()).hexdigest().startswith(name[3:15]):
-            raise ValueError('Network checksum mismatch')
+    # The pinned release already embeds both unmodified training networks.
+    executable = target.read_bytes()
+    networks = [
+        ('nn-37f18f62d772.nnue', 109028784, 3519630, '37f18f62d772f3107e1d6aaca3898c130c3c86f2ab63e6555fbbca20635a899d'),
+        ('nn-c288c895ea92.nnue', 109168, 108919594, 'c288c895ea924429ea9092e3f36b2b3c1f00f2a3a4c759ff7e57e79e3b43e4a7'),
+    ]
+    for name, offset, length, digest in networks:
+        data = executable[offset:offset+length]
+        if hashlib.sha256(data).hexdigest() != digest:
+            raise ValueError('Embedded network checksum mismatch')
+        (source / 'src' / name).write_bytes(data)
     with tarfile.open('Stockfish-18-source.tar.gz','w:gz') as archive:
         archive.add(source, arcname='Stockfish-18')
