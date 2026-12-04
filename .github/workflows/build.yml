@@ -261,10 +261,10 @@ jobs:
       - name: Collect APK and upstream source
         run: |
           mkdir -p output
-          cp app/build/outputs/apk/debug/app-debug.apk output/ChessOverlay-0.2.apk
+          cp app/build/outputs/apk/debug/app-debug.apk output/ChessOverlay-0.3.apk
           cp Stockfish-18-source.tar.gz output/
       - uses: actions/upload-artifact@v4
         with:
-          name: ChessOverlay-0.2-Android-ARM64
+          name: ChessOverlay-0.3-Android-ARM64
           path: output/
           if-no-files-found: error
