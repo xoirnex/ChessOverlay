@@ -39,6 +39,39 @@ final class Recognizer {
         templates.computeIfAbsent('.',k->new ArrayList<>()).add(new double[N*N*3]);
         for(char p:PIECES.toCharArray())if(!templates.containsKey(p))templates.put(p,fallback.get(p));
     }
+    String exportTemplates(){
+        try{
+            java.io.ByteArrayOutputStream bytes=new java.io.ByteArrayOutputStream();
+            java.io.DataOutputStream out=new java.io.DataOutputStream(bytes);
+            for(char p:PIECES.toCharArray()){
+                List<double[]> list=templates.get(p);out.writeInt(list.size());
+                for(double[] t:list)for(double v:t)out.writeFloat((float)v);
+            }
+            out.close();return android.util.Base64.encodeToString(bytes.toByteArray(),android.util.Base64.NO_WRAP);
+        }catch(Exception e){return "";}
+    }
+    boolean importTemplates(String data){
+        try{
+            java.io.DataInputStream in=new java.io.DataInputStream(new java.io.ByteArrayInputStream(android.util.Base64.decode(data,android.util.Base64.DEFAULT)));
+            Map<Character,List<double[]>> loaded=new HashMap<>();
+            for(char p:PIECES.toCharArray()){
+                int n=in.readInt();if(n<1||n>64)return false;List<double[]> list=new ArrayList<>();
+                for(int j=0;j<n;j++){double[] t=new double[N*N*3];for(int k=0;k<t.length;k++){t[k]=in.readFloat();if(!Double.isFinite(t[k]))return false;}list.add(t);}
+                loaded.put(p,list);
+            }
+            templates.clear();templates.putAll(loaded);return true;
+        }catch(Exception e){return false;}
+    }
+    boolean looksLikeOpening(Bitmap b){
+        char[] expected=Position.start();int missing=0,extra=0;
+        for(int i=0;i<64;i++){double e=energy(feature(b,i));if(expected[i]=='.'&&e>.065)extra++;if(expected[i]!='.'&&e<.045)missing++;}
+        return missing<=2&&extra<=2;
+    }
+    static char[] decode(double[][] c){
+        char[] b=new char[64];
+        for(int i=0;i<64;i++){int best=0;for(int j=1;j<PIECES.length();j++)if(c[i][j]<c[i][best])best=j;b[i]=PIECES.charAt(best);}
+        return b;
+    }
     private boolean[] mask(int i,List<Engine.Line> arrows){
         boolean[] valid=new boolean[N*N];Arrays.fill(valid,true);int v=visual(i);
         for(Engine.Line l:arrows){int f=visual(Position.index(l.move,0)),t=visual(Position.index(l.move,2));
@@ -56,7 +89,7 @@ final class Recognizer {
         double[][] cost=new double[64][PIECES.length()];
         for(int i=0;i<64;i++){
             double[] f=feature(b,i);boolean[] valid=mask(i,arrows);int samples=0;for(boolean a:valid)if(a)samples++;
-            if(samples<N*N/4)Arrays.fill(valid,true);
+            if(samples<N*N/4){Arrays.fill(cost[i],0);continue;}
             for(int j=0;j<PIECES.length();j++){
                 double best=Double.POSITIVE_INFINITY;
                 for(double[] t:templates.get(PIECES.charAt(j))){double sum=0;int n=0;
